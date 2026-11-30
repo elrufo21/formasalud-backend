@@ -28,20 +28,21 @@ export class AuthService {
     }
 
     const now = Math.floor(Date.now() / 1000);
+    const expiresIn = 7 * 24 * 60 * 60; // 7 días
     const header = this.encode({ alg: 'HS256', typ: 'JWT' });
     const payload = this.encode({
       user_id: user.user_id,
       email: typeof user.email === 'string' ? user.email : '',
       roles,
       iat: now,
-      exp: now + 15 * 60,
+      exp: now + expiresIn,
     });
     const unsigned = `${header}.${payload}`;
     const access_token = `${unsigned}.${createHmac('sha256', secret).update(unsigned).digest('base64url')}`;
 
     return {
       access_token,
-      expires_in: 900,
+      expires_in: expiresIn,
       user: {
         user_id: user.user_id,
         name: user.name,
@@ -56,27 +57,33 @@ export class AuthService {
   }
 
   async registerStudent(dto: CreateUserDto) {
+    const cleanName = dto.name?.trim();
+    const cleanLastName = dto.last_name?.trim();
+    const cleanEmail = dto.email?.trim().toLowerCase();
+    const cleanDocNumber = dto.document_number?.trim();
+    const cleanPhone = dto.phone?.trim();
+
     if (
-      !dto.name?.trim() ||
-      !dto.last_name?.trim() ||
-      !dto.email?.trim() ||
+      !cleanName ||
+      !cleanLastName ||
+      !cleanEmail ||
       !dto.password ||
-      dto.password.length < 8
+      dto.password.length < 6
     ) {
-      throw new BadRequestException('Completa tus datos y usa una contraseña de al menos 8 caracteres');
+      throw new BadRequestException('Completa tus datos y usa una contraseña de al menos 6 caracteres');
     }
     const created = await this.executeService.execute('users', 'i', {
-      name: dto.name,
-      last_name: dto.last_name,
-      email: dto.email,
+      name: cleanName,
+      last_name: cleanLastName,
+      email: cleanEmail,
       password: dto.password,
-      phone: dto.phone,
-      document_type: dto.document_type,
-      document_number: dto.document_number,
+      phone: cleanPhone || undefined,
+      document_type: dto.document_type || 'dni',
+      document_number: cleanDocNumber || undefined,
       role: 'student',
     });
     if (!created) throw new UnauthorizedException('No se pudo crear la cuenta');
-    return this.login({ email: dto.email, password: dto.password } as LoginDto);
+    return this.login({ email: cleanEmail, password: dto.password } as LoginDto);
   }
 
   private readRoles(user: Record<string, any>): string[] {

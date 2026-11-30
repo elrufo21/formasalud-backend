@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ExecuteService } from '../execute/execute.service';
 import { GenerateCertificateDto } from './certificate.dto';
-import { DatabaseService } from '../database/database.service';
 
 type CertificateRecord = {
   valid?: boolean;
@@ -33,15 +37,12 @@ type CertificateRecord = {
 
 @Injectable()
 export class CertificateService {
-  constructor(
-    private readonly executeService: ExecuteService,
-    private readonly databaseService: DatabaseService,
-  ) {}
+  constructor(private readonly executeService: ExecuteService) {}
 
   generate(dto: GenerateCertificateDto) {
     return this.executeService.execute('certificates', 'generate', {
       ...dto,
-      validate_payment: true,
+      validate_payment: dto.validate_payment ?? true,
     });
   }
 
@@ -52,31 +53,67 @@ export class CertificateService {
     });
   }
 
+  async claimFree(studentId: number, courseId: number) {
+    if (!Number.isSafeInteger(courseId) || courseId <= 0) {
+      throw new BadRequestException('course_id inválido');
+    }
+
+    const enrollments = (await this.executeService.execute(
+      'enrollments',
+      'mine',
+      { student_id: studentId },
+    )) as Array<Record<string, unknown>> | undefined;
+    const enrollment = Array.isArray(enrollments)
+      ? enrollments.find((item) => Number(item.course_id) === courseId)
+      : undefined;
+    if (!enrollment) {
+      throw new ForbiddenException(
+        'Debes estar matriculado en el curso para solicitar su certificado.',
+      );
+    }
+
+    const course = (await this.executeService.execute('courses', 's1', {
+      course_id: courseId,
+    })) as Record<string, unknown> | null;
+    if (!course || !('course_id' in course)) {
+      throw new NotFoundException('Curso no encontrado');
+    }
+
+    const isCertificateFree =
+      Boolean(course.certificate_included) ||
+      Number(course.certificate_price ?? 0) === 0;
+    if (!isCertificateFree) {
+      throw new ForbiddenException(
+        'El certificado de este curso tiene costo adicional y está bloqueado hasta confirmar el pago.',
+      );
+    }
+
+    const eligibility = (await this.checkEligibility(studentId, courseId)) as {
+      can_issue?: boolean;
+      reason?: string;
+    } | null;
+    if (!eligibility?.can_issue) {
+      throw new BadRequestException(
+        eligibility?.reason ||
+          'Aún no cumples con los requisitos para emitir el certificado.',
+      );
+    }
+
+    return this.generate({
+      student_id: studentId,
+      course_id: courseId,
+      certificate_type: 'approval',
+      validate_payment: true,
+    });
+  }
+
   async verify(code: string) {
     const result = (await this.executeService.execute(
       'certificates',
       'verify',
-      {
-        code,
-      },
+      { code },
     )) as unknown as CertificateRecord | CertificateRecord[] | null;
-    const hasCertificate = Array.isArray(result)
-      ? result.some((item) => item?.certificate_code)
-      : result?.certificate_code;
-    const template = hasCertificate
-      ? (
-          await this.databaseService.query<{
-            config_json: Record<string, unknown>;
-          }>(
-            `SELECT t.config_json FROM public.certificates cert
-           JOIN public.course_certificate_config cfg ON cfg.course_certificate_config_id = cert.course_certificate_config_id
-           JOIN public.certificate_templates t ON t.template_id = cfg.template_id
-           WHERE cert.certificate_code = $1`,
-            [code],
-          )
-        ).rows[0]?.config_json
-      : undefined;
-    const layout = typeof template?.layout === 'string' ? template.layout : undefined;
+
     const project = (certificate: CertificateRecord | null) => {
       if (!certificate) return certificate;
       const student = certificate.student;
@@ -99,93 +136,36 @@ export class CertificateService {
           ([student?.name, student?.last_name].filter(Boolean).join(' ') ||
             undefined),
         course_title: certificate.course_title ?? course?.title,
-        hours: template?.hours ?? certificate.hours,
-        hours_unit: template?.hours_unit,
-        course_date_text: template?.course_date_text ?? certificate.course_date_text,
+        hours: certificate.hours,
+        hours_unit: certificate.hours_unit,
+        course_date_text: certificate.course_date_text,
         teacher_name: certificate.teacher_name,
         coordinator_name: certificate.coordinator_name,
-        template_key: layout,
+        template_key: certificate.template_key,
       };
     };
+
     return Array.isArray(result) ? result.map(project) : project(result);
   }
 
-  async findAll() {
-    return this.withTemplate(
-      (await this.executeService.execute('certificates', 's')) as
-        | CertificateRecord
-        | CertificateRecord[]
-        | null,
-    );
+  findAll() {
+    return this.executeService.execute('certificates', 's');
   }
 
-  async findMine(studentId: number) {
-    const result = (await this.findAll()) as unknown as
-      | CertificateRecord
-      | CertificateRecord[]
-      | null;
-    const certificates = Array.isArray(result)
-      ? result
-      : result
-        ? [result]
-        : [];
-    return certificates.filter(
-      (certificate) =>
-        Number(
-          certificate.student_id ??
-            certificate.student?.user_id ??
-            certificate.student?.student_id,
-        ) === studentId,
-    );
-  }
-
-  async findOne(idOrCode: string) {
-    const isNum = !isNaN(Number(idOrCode));
-    return this.withTemplate(
-      (await this.executeService.execute(
-        'certificates',
-        's1',
-        isNum
-          ? { certificate_id: Number(idOrCode) }
-          : { certificate_code: idOrCode },
-      )) as CertificateRecord | CertificateRecord[] | null,
-    );
-  }
-
-  private async withTemplate(
-    value: CertificateRecord | CertificateRecord[] | null,
-  ) {
-    const certificates = Array.isArray(value) ? value : value ? [value] : [];
-    const codes = certificates
-      .map((certificate) => certificate.certificate_code)
-      .filter((code): code is string => !!code);
-    if (!codes.length) return value;
-    const { rows } = await this.databaseService.query<{
-      certificate_code: string;
-      config_json: Record<string, unknown>;
-    }>(
-      `SELECT cert.certificate_code, t.config_json
-       FROM public.certificates cert
-       JOIN public.course_certificate_config cfg ON cfg.course_certificate_config_id = cert.course_certificate_config_id
-       JOIN public.certificate_templates t ON t.template_id = cfg.template_id
-       WHERE cert.certificate_code = ANY($1::text[])`,
-      [codes],
-    );
-    const configs = new Map(
-      rows.map((row) => [row.certificate_code, row.config_json]),
-    );
-    const enriched = certificates.map((certificate) => {
-      const config = configs.get(certificate.certificate_code ?? '');
-      return {
-        ...certificate,
-        template_key:
-          typeof config?.layout === 'string' ? config.layout : undefined,
-        hours: config?.hours ?? certificate.hours,
-        hours_unit: config?.hours_unit ?? certificate.hours_unit,
-        course_date_text:
-          config?.course_date_text ?? certificate.course_date_text,
-      };
+  findMine(studentId: number) {
+    return this.executeService.execute('certificates', 'mine', {
+      student_id: studentId,
     });
-    return Array.isArray(value) ? enriched : enriched[0];
+  }
+
+  findOne(idOrCode: string) {
+    const isNum = !isNaN(Number(idOrCode));
+    return this.executeService.execute(
+      'certificates',
+      's1',
+      isNum
+        ? { certificate_id: Number(idOrCode) }
+        : { certificate_code: idOrCode },
+    );
   }
 }

@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { DatabaseModule } from '../database/database.module';
+import { ExecuteModule } from '../execute/execute.module';
 import { TeacherController } from './teacher.controller';
 import { TeacherService } from './teacher.service';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [ExecuteModule],
   controllers: [TeacherController],
   providers: [TeacherService],
 })

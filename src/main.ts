@@ -18,6 +18,8 @@ async function bootstrap() {
   }
   app.use('/uploads/courses', express.static(path.join(uploadDir, 'courses')));
   app.use('/uploads/teachers', express.static(path.join(uploadDir, 'teachers')));
+  app.use('/uploads/general', express.static(path.join(uploadDir, 'general')));
+  app.use('/uploads/certificates', express.static(path.join(uploadDir, 'certificates')));
 
   const port = process.env.PORT ?? 4000;
   await app.listen(port);

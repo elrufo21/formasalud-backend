@@ -4,6 +4,7 @@ import {
   UseInterceptors,
   UploadedFile,
   Body,
+  Query,
   BadRequestException,
   UseGuards,
   Get,
@@ -26,6 +27,13 @@ type UploadFile = { originalname: string; mimetype: string; size: number; path: 
 
 function getUploadBaseDir(): string {
   return process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads');
+}
+
+function resolveFolder(req: any, explicitFolder?: string): string {
+  const candidate = explicitFolder || req?.query?.folder || req?.body?.folder;
+  return typeof candidate === 'string' && ALLOWED_FOLDERS.includes(candidate)
+    ? candidate
+    : 'general';
 }
 
 function imageFileFilter(_req: unknown, file: Pick<UploadFile, 'originalname' | 'mimetype'>, cb: (error: Error | null, acceptFile: boolean) => void) {
@@ -84,17 +92,15 @@ export class UploadController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
-        destination: (req, file, cb) => {
-          const folder = req.body?.folder && ALLOWED_FOLDERS.includes(req.body.folder)
-            ? req.body.folder
-            : 'general';
+        destination: (req, _file, cb) => {
+          const folder = resolveFolder(req);
           const targetDir = path.join(getUploadBaseDir(), folder);
           if (!fs.existsSync(targetDir)) {
             fs.mkdirSync(targetDir, { recursive: true });
           }
           cb(null, targetDir);
         },
-        filename: (req, file, cb) => {
+        filename: (_req, file, cb) => {
           cb(null, uniqueFilename(file));
         },
       }),
@@ -102,7 +108,7 @@ export class UploadController {
         fileSize: 50 * 1024 * 1024, // 50MB
       },
       fileFilter: (req, file, cb) => {
-        const folder = req.body?.folder;
+        const folder = resolveFolder(req);
         if (!IMAGE_FOLDERS.has(folder)) return cb(null, true);
         imageFileFilter(req, file, cb);
       },
@@ -110,13 +116,24 @@ export class UploadController {
   )
   uploadFile(
     @UploadedFile() file: any,
-    @Body('folder') folder?: string,
+    @Body('folder') bodyFolder?: string,
+    @Query('folder') queryFolder?: string,
   ) {
     if (!file) {
       throw new BadRequestException('No se proporcionó ningún archivo');
     }
 
-    const safeFolder = folder && ALLOWED_FOLDERS.includes(folder) ? folder : 'general';
+    const safeFolder = resolveFolder(undefined, queryFolder || bodyFolder);
+    const expectedDir = path.join(getUploadBaseDir(), safeFolder);
+    const expectedPath = path.join(expectedDir, file.filename);
+    if (file.path && path.resolve(file.path) !== path.resolve(expectedPath)) {
+      if (!fs.existsSync(expectedDir)) {
+        fs.mkdirSync(expectedDir, { recursive: true });
+      }
+      fs.renameSync(file.path, expectedPath);
+      file.path = expectedPath;
+    }
+
     if (IMAGE_FOLDERS.has(safeFolder)) validateImageFile(file);
     const relativeUrl = `/uploads/${safeFolder}/${file.filename}`;
 

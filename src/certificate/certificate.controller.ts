@@ -14,6 +14,18 @@ export class CertificateController {
     return this.certificateService.generate(dto);
   }
 
+  @Post('claim-free')
+  @Roles('student', 'admin')
+  claimFree(
+    @Body() body: { course_id: number },
+    @CurrentUser() user: { user_id: number },
+  ) {
+    return this.certificateService.claimFree(
+      user.user_id,
+      Number(body?.course_id),
+    );
+  }
+
   @Get('eligibility/:studentId/:courseId')
   @Roles('student', 'admin')
   checkEligibility(
