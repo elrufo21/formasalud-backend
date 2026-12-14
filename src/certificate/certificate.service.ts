@@ -113,6 +113,20 @@ export class CertificateService {
       throw new BadRequestException('course_id inválido');
     }
 
+    const enrollments = (await this.executeService.execute(
+      'enrollments',
+      'mine',
+      { student_id: studentId },
+    )) as Array<Record<string, unknown>> | undefined;
+    const enrollment = Array.isArray(enrollments)
+      ? enrollments.find((item) => Number(item.course_id) === courseId)
+      : undefined;
+    if (!enrollment) {
+      throw new ForbiddenException(
+        'Debes estar matriculado en el curso para solicitar su certificado.',
+      );
+    }
+
     const eligibility = (await this.checkEligibility(studentId, courseId)) as {
       enrollment_id?: number | null;
       can_issue_certificate?: boolean;
