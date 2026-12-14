@@ -26,6 +26,18 @@ export class CertificateController {
     );
   }
 
+  @Post('claim')
+  @Roles('student', 'admin')
+  claimEligible(
+    @Body() body: { course_id: number },
+    @CurrentUser() user: { user_id: number },
+  ) {
+    return this.certificateService.claimEligible(
+      user.user_id,
+      Number(body?.course_id),
+    );
+  }
+
   @Get('eligibility/:studentId/:courseId')
   @Roles('student', 'admin')
   checkEligibility(

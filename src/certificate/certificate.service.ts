@@ -90,9 +90,10 @@ export class CertificateService {
 
     const eligibility = (await this.checkEligibility(studentId, courseId)) as {
       can_issue?: boolean;
+      can_issue_certificate?: boolean;
       reason?: string;
     } | null;
-    if (!eligibility?.can_issue) {
+    if (!(eligibility?.can_issue_certificate ?? eligibility?.can_issue)) {
       throw new BadRequestException(
         eligibility?.reason ||
           'Aún no cumples con los requisitos para emitir el certificado.',
@@ -103,6 +104,40 @@ export class CertificateService {
       student_id: studentId,
       course_id: courseId,
       certificate_type: 'approval',
+      validate_payment: true,
+    });
+  }
+
+  async claimEligible(studentId: number, courseId: number) {
+    if (!Number.isSafeInteger(courseId) || courseId <= 0) {
+      throw new BadRequestException('course_id inválido');
+    }
+
+    const eligibility = (await this.checkEligibility(studentId, courseId)) as {
+      enrollment_id?: number | null;
+      can_issue_certificate?: boolean;
+      can_issue?: boolean;
+      recommended_certificate_type?: 'approval' | 'participation';
+      reason?: string;
+    } | null;
+
+    if (!eligibility?.enrollment_id) {
+      throw new ForbiddenException(
+        'Debes estar matriculado en el curso para solicitar su certificado.',
+      );
+    }
+
+    if (!(eligibility.can_issue_certificate ?? eligibility.can_issue)) {
+      throw new ForbiddenException(
+        eligibility.reason ||
+          'Aún no cumples con los requisitos o el pago del certificado.',
+      );
+    }
+
+    return this.generate({
+      student_id: studentId,
+      course_id: courseId,
+      certificate_type: eligibility.recommended_certificate_type ?? 'approval',
       validate_payment: true,
     });
   }

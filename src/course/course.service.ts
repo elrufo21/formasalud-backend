@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ExecuteService } from '../execute/execute.service';
+import { DatabaseService } from '../database/database.service';
 import {
   CreateCourseDto,
   CreateCourseEnrollmentDto,
@@ -21,7 +22,10 @@ import {
 
 @Injectable()
 export class CourseService {
-  constructor(private readonly executeService: ExecuteService) {}
+  constructor(
+    private readonly executeService: ExecuteService,
+    private readonly databaseService: DatabaseService,
+  ) {}
 
   async create(createCourseDto: CreateCourseDto) {
     const teacherIds = this.normalizeTeacherIds(createCourseDto.teacher_ids ?? []);
@@ -268,10 +272,27 @@ export class CourseService {
 
     const syllabus = await this.getSyllabus(courseId).catch(() => null);
 
+    let certificatePaid =
+      Boolean(course.certificate_included) ||
+      Number(course.certificate_price ?? 0) === 0;
+
+    if (!certificatePaid && enrollment?.enrollment_id) {
+      const paidRes = await this.databaseService.query(
+        `SELECT 1 FROM public.payments
+         WHERE enrollment_id = $1
+           AND payment_type IN ('certificate', 'bundle')
+           AND status = 'completed'
+         LIMIT 1`,
+        [Number(enrollment.enrollment_id)],
+      );
+      certificatePaid = (paidRes.rowCount ?? 0) > 0;
+    }
+
     return {
       course,
       syllabus,
       enrollment,
+      certificate_paid: certificatePaid,
     };
   }
 

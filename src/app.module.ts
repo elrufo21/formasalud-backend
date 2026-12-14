@@ -9,6 +9,7 @@ import { CertificateModule } from './certificate/certificate.module';
 import { AuthModule } from './auth/auth.module';
 import { UploadModule } from './upload/upload.module';
 import { TeacherModule } from './teacher/teacher.module';
+import { PaymentModule } from './payment/payment.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { TeacherModule } from './teacher/teacher.module';
     AuthModule,
     UploadModule,
     TeacherModule,
+    PaymentModule,
   ],
 })
 export class AppModule {}
