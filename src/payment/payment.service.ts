@@ -12,6 +12,36 @@ import { CreateVoucherDto, RedeemVoucherDto } from './payment.dto';
 export class PaymentService {
   constructor(private readonly databaseService: DatabaseService) {}
 
+  async getMyPayments(studentUserId: number) {
+    const res = await this.databaseService.query(
+      `SELECT
+         p.payment_id,
+         p.enrollment_id,
+         p.payment_type,
+         p.installment_number,
+         p.amount,
+         p.currency,
+         p.payment_method,
+         p.transaction_code,
+         p.status,
+         p.paid_at,
+         p.notes,
+         c.course_id,
+         c.title AS course_title,
+         c.slug AS course_slug
+       FROM public.payments p
+       JOIN public.enrollments e ON e.enrollment_id = p.enrollment_id
+       JOIN public.courses c ON c.course_id = e.course_id
+       WHERE e.student_id = $1
+       ORDER BY p.paid_at DESC NULLS LAST, p.payment_id DESC`,
+      [studentUserId],
+    );
+    return res.rows.map((row) => ({
+      ...row,
+      amount: Number(row.amount ?? 0),
+    }));
+  }
+
   async getAdminSummary() {
     const [summaryRes, paymentsRes, vouchersRes] = await Promise.all([
       this.databaseService.query<{

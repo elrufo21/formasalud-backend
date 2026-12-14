@@ -16,6 +16,12 @@ import { PaymentService } from './payment.service';
 export class PaymentController {
   constructor(private readonly paymentService: PaymentService) {}
 
+  @Get('mine')
+  @Roles('student', 'admin')
+  getMyPayments(@CurrentUser() user: { user_id: number }) {
+    return this.paymentService.getMyPayments(user.user_id);
+  }
+
   @Get('admin/summary')
   getAdminSummary() {
     return this.paymentService.getAdminSummary();

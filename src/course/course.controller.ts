@@ -68,8 +68,43 @@ export class CourseController {
     );
   }
 
+  @Post(':courseId/lessons/:lessonId/complete')
+  @Roles('student', 'admin')
+  completeLesson(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('lessonId', ParseIntPipe) lessonId: number,
+    @CurrentUser() user: { user_id: number },
+  ) {
+    return this.courseService.setLessonCompletion(
+      courseId,
+      lessonId,
+      user.user_id,
+      true,
+    );
+  }
+
+  @Delete(':courseId/lessons/:lessonId/complete')
+  @Roles('student', 'admin')
+  uncompleteLesson(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('lessonId', ParseIntPipe) lessonId: number,
+    @CurrentUser() user: { user_id: number },
+  ) {
+    return this.courseService.setLessonCompletion(
+      courseId,
+      lessonId,
+      user.user_id,
+      false,
+    );
+  }
+
   @Get(':courseId/edit')
-  getForEdit(@Param('courseId', ParseIntPipe) courseId: number) {
+  @Roles('admin', 'teacher')
+  async getForEdit(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.findForEdit(courseId);
   }
 
@@ -86,75 +121,183 @@ export class CourseController {
   }
 
   @Post(':courseId/modules')
-  saveModule(
+  @Roles('admin', 'teacher')
+  async saveModule(
     @Param('courseId', ParseIntPipe) courseId: number,
     @Body() dto: SaveCourseModuleDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.saveModule({ ...dto, course_id: courseId });
   }
 
   @Delete(':courseId/modules/:moduleId')
-  deleteModule(@Param('moduleId', ParseIntPipe) moduleId: number) {
+  @Roles('admin', 'teacher')
+  async deleteModule(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('moduleId', ParseIntPipe) moduleId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.deleteModule(moduleId);
   }
 
   @Post(':courseId/lessons')
-  saveLesson(
+  @Roles('admin', 'teacher')
+  async saveLesson(
     @Param('courseId', ParseIntPipe) courseId: number,
     @Body() dto: SaveCourseLessonDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.saveLesson({ ...dto, course_id: courseId });
   }
 
   @Delete(':courseId/lessons/:lessonId')
-  deleteLesson(@Param('lessonId', ParseIntPipe) lessonId: number) {
+  @Roles('admin', 'teacher')
+  async deleteLesson(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('lessonId', ParseIntPipe) lessonId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.deleteLesson(lessonId);
   }
 
   @Post(':courseId/assessments')
-  saveAssessment(
+  @Roles('admin', 'teacher')
+  async saveAssessment(
     @Param('courseId', ParseIntPipe) courseId: number,
     @Body() dto: SaveCourseAssessmentDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.saveAssessment({ ...dto, course_id: courseId });
   }
 
+  @Get(':courseId/assessments/:assessmentId/questions')
+  @Roles('admin', 'teacher')
+  async getAssessmentQuestions(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('assessmentId', ParseIntPipe) assessmentId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
+    return this.courseService.getAssessmentQuestions(courseId, assessmentId);
+  }
+
+  @Post(':courseId/assessments/:assessmentId/questions')
+  @Roles('admin', 'teacher')
+  async saveAssessmentQuestions(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('assessmentId', ParseIntPipe) assessmentId: number,
+    @Body() body: {
+      questions: Array<{
+        prompt: string;
+        options: Array<{ id: string; text: string }>;
+        correct_option_id: string;
+        points?: number;
+        sort_order?: number;
+      }>;
+    },
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
+    return this.courseService.saveAssessmentQuestions(
+      courseId,
+      assessmentId,
+      body?.questions ?? [],
+    );
+  }
+
+  @Get(':courseId/student-assessments')
+  @Roles('student', 'admin')
+  getStudentAssessments(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @CurrentUser() user: { user_id: number },
+  ) {
+    return this.courseService.getStudentAssessments(courseId, user.user_id);
+  }
+
+  @Post(':courseId/assessments/:assessmentId/submit')
+  @Roles('student', 'admin')
+  submitStudentAssessment(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('assessmentId', ParseIntPipe) assessmentId: number,
+    @Body() body: { answers?: Record<string, string> },
+    @CurrentUser() user: { user_id: number },
+  ) {
+    return this.courseService.submitStudentAssessment(
+      courseId,
+      assessmentId,
+      user.user_id,
+      body?.answers ?? {},
+    );
+  }
+
   @Delete(':courseId/assessments/:assessmentId')
-  deleteAssessment(@Param('assessmentId', ParseIntPipe) assessmentId: number) {
+  @Roles('admin', 'teacher')
+  async deleteAssessment(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('assessmentId', ParseIntPipe) assessmentId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.deleteAssessment(assessmentId);
   }
 
   @Get(':courseId/cohorts')
-  getCohorts(@Param('courseId', ParseIntPipe) courseId: number) {
+  @Roles('admin', 'teacher')
+  async getCohorts(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.getCohorts(courseId);
   }
 
   @Get(':courseId/cohorts/:cohortId')
-  getCohortDetail(@Param('cohortId', ParseIntPipe) cohortId: number) {
+  @Roles('admin', 'teacher')
+  async getCohortDetail(
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @Param('cohortId', ParseIntPipe) cohortId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
+  ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.getCohortDetail(cohortId);
   }
 
   @Post(':courseId/cohorts')
-  saveCohort(
+  @Roles('admin', 'teacher')
+  async saveCohort(
     @Param('courseId', ParseIntPipe) courseId: number,
     @Body() dto: SaveCourseCohortDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.saveCohort({ ...dto, course_id: courseId });
   }
 
   @Patch(':courseId/cohorts/sessions/:cohortSessionId')
-  updateCohortSession(
+  @Roles('admin', 'teacher')
+  async updateCohortSession(
+    @Param('courseId', ParseIntPipe) courseId: number,
     @Param('cohortSessionId', ParseIntPipe) cohortSessionId: number,
     @Body() dto: UpdateCohortSessionDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.updateCohortSession(cohortSessionId, dto);
   }
 
   @Get(':courseId/enrollments')
-  getCourseEnrollments(
+  @Roles('admin', 'teacher')
+  async getCourseEnrollments(
     @Param('courseId', ParseIntPipe) courseId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
     @Query('cohortId') cohortId?: string,
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.getCourseEnrollments(
       courseId,
       cohortId ? Number(cohortId) : undefined,
@@ -170,48 +313,72 @@ export class CourseController {
   }
 
   @Get(':courseId/cohorts/sessions/:cohortSessionId/attendance')
-  getSessionAttendance(
+  @Roles('admin', 'teacher')
+  async getSessionAttendance(
+    @Param('courseId', ParseIntPipe) courseId: number,
     @Param('cohortSessionId', ParseIntPipe) cohortSessionId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.getSessionAttendance(cohortSessionId);
   }
 
   @Post(':courseId/cohorts/sessions/:cohortSessionId/attendance')
-  recordSessionAttendance(
+  @Roles('admin', 'teacher')
+  async recordSessionAttendance(
+    @Param('courseId', ParseIntPipe) courseId: number,
     @Param('cohortSessionId', ParseIntPipe) cohortSessionId: number,
     @Body() dto: RecordSessionAttendanceDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.recordSessionAttendance(cohortSessionId, dto);
   }
 
   @Post(':courseId/cohorts/sessions/:cohortSessionId/makeup')
-  recordSessionMakeup(
+  @Roles('admin', 'teacher')
+  async recordSessionMakeup(
+    @Param('courseId', ParseIntPipe) courseId: number,
     @Param('cohortSessionId', ParseIntPipe) cohortSessionId: number,
     @Body() dto: RecordSessionMakeupDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.recordSessionMakeup(cohortSessionId, dto);
   }
 
   @Get(':courseId/enrollments/:enrollmentId/assessments')
-  getEnrollmentAssessments(
+  @Roles('admin', 'teacher')
+  async getEnrollmentAssessments(
+    @Param('courseId', ParseIntPipe) courseId: number,
     @Param('enrollmentId', ParseIntPipe) enrollmentId: number,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.getEnrollmentAssessments(enrollmentId);
   }
 
   @Post(':courseId/enrollments/:enrollmentId/assessments')
-  gradeEnrollmentAssessment(
+  @Roles('admin', 'teacher')
+  async gradeEnrollmentAssessment(
+    @Param('courseId', ParseIntPipe) courseId: number,
     @Param('enrollmentId', ParseIntPipe) enrollmentId: number,
     @Body() dto: GradeEnrollmentAssessmentDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.gradeEnrollmentAssessment(enrollmentId, dto);
   }
 
   @Post(':courseId/enrollments/:enrollmentId/recalculate')
-  recalculateEnrollmentProgress(
+  @Roles('admin', 'teacher')
+  async recalculateEnrollmentProgress(
+    @Param('courseId', ParseIntPipe) courseId: number,
     @Param('enrollmentId', ParseIntPipe) enrollmentId: number,
     @Body() dto: RecalculateEnrollmentDto,
+    @CurrentUser() user: { user_id: number; roles: string[] },
   ) {
+    await this.courseService.assertCourseTeacherOrAdmin(courseId, user);
     return this.courseService.recalculateEnrollmentProgress(enrollmentId, dto);
   }
 
@@ -224,8 +391,12 @@ export class CourseController {
   }
 
   @Get()
-  findAll() {
-    return this.courseService.findAll();
+  @Roles('admin', 'teacher')
+  findAll(@CurrentUser() user: { user_id: number; roles: string[] }) {
+    if (user.roles?.includes('admin')) {
+      return this.courseService.findAll();
+    }
+    return this.courseService.findAssignedToTeacher(user.user_id);
   }
 
   @Get('combo')

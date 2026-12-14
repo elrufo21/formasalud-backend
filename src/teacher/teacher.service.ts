@@ -57,6 +57,32 @@ export class TeacherService {
     } as unknown as Record<string, unknown>);
   }
 
+  async updateOwnProfile(userId: number, input: Partial<SaveTeacherDto>) {
+    const current = await this.findOne(userId);
+    const merged: SaveTeacherDto = {
+      name: input.name?.trim() || current.name,
+      last_name: input.last_name?.trim() || current.last_name,
+      email: current.email,
+      phone: input.phone !== undefined ? input.phone : (current.phone ?? undefined),
+      document_type: (current.document_type ?? undefined) as SaveTeacherDto['document_type'],
+      document_number: current.document_number ?? undefined,
+      status: (current.status ?? 'active') as SaveTeacherDto['status'],
+      profession: input.profession !== undefined ? input.profession : (current.profession ?? undefined),
+      specialty: input.specialty !== undefined ? input.specialty : (current.specialty ?? undefined),
+      biography: input.biography !== undefined ? input.biography : (current.biography ?? undefined),
+      profile_photo_url:
+        input.profile_photo_url !== undefined
+          ? input.profile_photo_url
+          : (current.profile_photo_url ?? undefined),
+      cover_photo_url:
+        input.cover_photo_url !== undefined
+          ? input.cover_photo_url
+          : (current.cover_photo_url ?? undefined),
+      signature_url: current.signature_url ?? undefined,
+    };
+    return this.update(userId, merged);
+  }
+
   private normalize(input: SaveTeacherDto, creating: boolean) {
     const email = input.email?.trim().toLowerCase();
     if (!input.name?.trim() || !input.last_name?.trim() || !email) {
